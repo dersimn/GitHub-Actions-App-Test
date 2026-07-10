@@ -120,6 +120,17 @@ jobs:
           # major, major.minor) are only pushed when this release is the newest
           # in that scope, so retrofitting an older version can't clobber a newer
           # one.
+          #
+          # EDITING NOTE on the `enable=` expressions below:
+          #   - Passing a rolling-tag output straight through (e.g.
+          #     enable=${{ needs.tags.outputs.is_minor }}) is fine: the job
+          #     emits the literal string "true"/"false" and metadata-action
+          #     reads it as-is.
+          #   - But the moment you combine it with `&& matrix.default-flavor`
+          #     you MUST compare `== 'true'` first. In GitHub Actions
+          #     expressions every non-empty string is truthy — including the
+          #     string "false" — so `is_minor && ...` would wrongly enable the
+          #     tag. `(is_minor == 'true')` coerces it to a real boolean.
           tags: |
             # 1.1.2-build.20220815T2015
             type=semver,pattern={{version}},suffix=-build.{{date 'YYYYMMDDTHHmm'}},enable=${{ matrix.default-flavor || 'false' }}
@@ -132,15 +143,15 @@ jobs:
             # 1.1
             type=semver,pattern={{major}}.{{minor}},enable=${{ (needs.tags.outputs.is_minor == 'true') && matrix.default-flavor || 'false' }}
             # 1.1-myflavor
-            type=semver,pattern={{major}}.{{minor}},suffix=-${{ matrix.flavor }},enable=${{ (needs.tags.outputs.is_minor == 'true') || 'false' }}
+            type=semver,pattern={{major}}.{{minor}},suffix=-${{ matrix.flavor }},enable=${{ needs.tags.outputs.is_minor }}
             # 1 (only when this is the newest release in its major scope)
             type=semver,pattern={{major}},enable=${{ (needs.tags.outputs.is_major == 'true') && matrix.default-flavor || 'false' }}
             # 1-myflavor
-            type=semver,pattern={{major}},suffix=-${{ matrix.flavor }},enable=${{ (needs.tags.outputs.is_major == 'true') || 'false' }}
+            type=semver,pattern={{major}},suffix=-${{ matrix.flavor }},enable=${{ needs.tags.outputs.is_major }}
             # latest
             type=raw,value=latest,enable=${{ (needs.tags.outputs.is_latest == 'true') && matrix.default-flavor || 'false' }}
             # myflavor
-            type=raw,value=${{ matrix.flavor }},enable=${{ (needs.tags.outputs.is_latest == 'true') || 'false' }}
+            type=raw,value=${{ matrix.flavor }},enable=${{ needs.tags.outputs.is_latest }}
 
             # Commit short SHA WITHOUT suffix for default flavor
             #type=sha,enable=${{ matrix.default-flavor || 'false' }}
