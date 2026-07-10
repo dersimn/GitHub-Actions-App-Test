@@ -18,10 +18,6 @@ name: Docker Publish
 on:
   release:
     types: [published]
-  # Also allow triggering directly from a pushed tag (e.g. manual tagging).
-  push:
-    tags:
-      - "v*.*.*"
 
 permissions:
   contents: read

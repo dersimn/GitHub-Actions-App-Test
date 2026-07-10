@@ -40,6 +40,18 @@ It reads the [Conventional Commit](https://www.conventionalcommits.org/) message
 since the last release, decides the next version, creates the git tag, and
 publishes a GitHub Release. Configuration lives in [.releaserc.yaml](.releaserc.yaml).
 
+### 2b. Turn hand-pushed tags into releases — [.github/workflows/tag-release.yml](.github/workflows/tag-release.yml)
+
+Part 3 keys **only** on the `release` event. That keeps it from firing twice per
+semantic-release run (a tag push *and* a release publish would both trigger it).
+The trade-off: a `vX.Y.Z` tag pushed **by hand** wouldn't produce an image,
+because nothing turned it into a release.
+
+This workflow closes that gap — on any pushed `v*.*.*` tag it creates a matching
+GitHub Release (with auto-generated notes), which then drives Part 3. For tags
+that semantic-release pushed it detects the release already exists and does
+nothing, so it only ever acts on manual tags.
+
 Version bump is driven by commit prefixes:
 
 | Commit prefix              | Release |
@@ -56,9 +68,10 @@ Version bump is driven by commit prefixes:
 
 ### 3. Build & push Docker images on release — [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)
 
-Publishing a release (or pushing a `vX.Y.Z` tag) builds a multi-arch image and
-pushes it to Docker Hub. `docker/metadata-action` expands the semver tag into
-the conventional Docker tags:
+Publishing a release builds a multi-arch image and pushes it to Docker Hub. (A
+hand-pushed `vX.Y.Z` tag gets there too — Part 2b turns it into a release
+first.) `docker/metadata-action` expands the semver tag into the conventional
+Docker tags:
 
 ```
 v3.2.1  →  yourrepo:latest, yourrepo:3, yourrepo:3.2, yourrepo:3.2.1

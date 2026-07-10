@@ -1,0 +1,70 @@
+name: Tag → Release
+
+# Part 2b: Turn any pushed v*.*.* tag into a GitHub Release, so that
+# docker-publish.yml (Part 3) can key solely on the `release` event without also
+# listening to `push: tags` (which would trigger it twice for every
+# semantic-release run — once for the tag push, once for the Release).
+#
+# semantic-release (release.yml) already creates its own Release for the tags it
+# pushes, so for those this workflow finds the Release already exists and does
+# nothing. It only fills the gap for tags pushed by hand.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write        # create releases
+
+# One run per tag; never cancel a half-created release.
+concurrency:
+  group: tag-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ensure-release:
+    runs-on: ubuntu-latest
+    steps:
+      # APP TOKEN: create the Release as the GitHub App so it triggers
+      # docker-publish.yml. A Release created with the default GITHUB_TOKEN would
+      # not (see the README, "Cross-workflow triggering").
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Create the Release if one doesn't exist yet
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # If semantic-release pushed this tag, it is creating the matching
+          # Release in a concurrent job right now. Give it a grace period so we
+          # don't race it and create a duplicate (which would fail its release
+          # step). If no Release appears, the tag was pushed by hand and we
+          # create one ourselves.
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+              echo "Release $TAG already exists — nothing to do."
+              exit 0
+            fi
+            echo "No Release for $TAG yet (attempt $attempt/3); waiting…"
+            sleep 10
+          done
+
+          # Mark pre-releases (v1.2.3-rc.1) as such so they aren't tagged latest.
+          prerelease=""
+          [[ "$TAG" == *-* ]] && prerelease="--prerelease"
+
+          echo "Creating Release $TAG."
+          gh release create "$TAG" \
+            --repo "$REPO" \
+            --title "$TAG" \
+            --generate-notes \
+            $prerelease
