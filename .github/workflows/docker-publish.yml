@@ -1,16 +1,25 @@
 name: Docker Publish
 
-# Part 3: When a GitHub Release (and its tag) is published — either by the
-# semantic-release job or by hand — build the Docker image and push it to
-# Docker Hub. docker/metadata-action turns a semver tag like `v3.2.1` into the
-# conventional set of Docker tags:
+# Part 3: When a GitHub Release is published, build the Docker image(s) and push
+# them to Docker Hub. This keys solely on the `release` event — semantic-release
+# creates the Release, and a hand-pushed tag is turned into a Release by
+# tag-release.yml (Part 2b), so every version arrives here exactly once.
 #
-#   3.2.1  ->  latest, 3, 3.2, 3.2.1
+# Multiple "flavors" (e.g. different base images / Dockerfiles) are built in
+# parallel via a matrix. Each flavor gets its own suffixed Docker tags, and the
+# ONE flavor marked `default-flavor: true` additionally claims the suffix-less
+# tags. For a release `v3.2.1` with flavors `alpine` (default) and `debian`:
 #
-# The rolling tags (latest, 3, 3.2) are only moved when the release being built
-# is actually the newest in that scope, so retrofitting an older version — e.g.
-# publishing 1.2.3 while 3.2.1 already exists — pushes only the exact `1.2.3`
-# tag and leaves `latest`, `3`, `3.2` untouched.
+#   alpine  ->  latest, 3, 3.2, 3.2.1, 3.2.1-alpine, 3-alpine, ...
+#   debian  ->  latest-debian? no — flavors only get suffixed rolling tags:
+#               debian, 3.2.1-debian, 3.2-debian, 3-debian, ...
+#
+# docker/metadata-action turns a semver tag like `v3.2.1` into the conventional
+# set of Docker tags. The rolling tags (latest, 3, 3.2 and their per-flavor
+# suffixed variants) are only moved when the release being built is actually the
+# newest in that scope, so retrofitting an older version — e.g. publishing 1.2.3
+# while 3.2.1 already exists — pushes only the exact `1.2.3` tags and leaves
+# `latest`, `3`, `3.2` untouched.
 #
 # A pre-release such as `v3.2.1-rc.1` is pushed with its full tag only and is
 # NOT tagged `latest`.
@@ -27,8 +36,14 @@ env:
   IMAGE_NAME: ${{ vars.DOCKERHUB_REPOSITORY }}
 
 jobs:
-  build-and-push:
+  tags:
+    name: Decide which rolling tags this version may claim
     runs-on: ubuntu-latest
+    # Exposed to the matrix build below so every flavor shares the same decision.
+    outputs:
+      is_latest: ${{ steps.rolling.outputs.is_latest }}
+      is_major: ${{ steps.rolling.outputs.is_major }}
+      is_minor: ${{ steps.rolling.outputs.is_minor }}
     steps:
       - name: Checkout
         # Need the full tag history so we can tell whether this release is the
@@ -69,21 +84,68 @@ jobs:
           [[ "$cur" == "$(highest_minor)" ]] && in=true || in=false
           printf 'is_latest=%s\nis_major=%s\nis_minor=%s\n' "$il" "$im" "$in" >> "$GITHUB_OUTPUT"
 
+  build-and-push:
+    name: Build ${{ matrix.flavor }}
+    needs: tags
+    runs-on: ubuntu-latest
+    strategy:
+      # Publish whichever flavors succeed; don't cancel siblings on one failure.
+      fail-fast: false
+      matrix:
+        include:
+          # The flavor with `default-flavor: true` additionally gets the
+          # suffix-less Docker tags (latest, 3, 3.2, 3.2.1). Exactly one flavor
+          # should set it. All other flavors only get their `-<flavor>` variants.
+          - flavor: alpine
+            default-flavor: true
+            dockerfile: ./Dockerfile
+            build-platforms: linux/amd64,linux/arm64
+          # Add more flavors by pointing at another Dockerfile, e.g.:
+          # - flavor: debian
+          #   dockerfile: ./Dockerfile-debian
+          #   build-platforms: linux/amd64,linux/arm64,linux/arm/v7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Docker metadata (tags + labels)
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE_NAME }}
-          # The exact version is always pushed. The rolling tags (latest, major,
-          # major.minor) are only pushed when this release is the newest in that
-          # scope, so retrofitting an older version can't clobber a newer one.
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.rolling.outputs.is_minor }}
-            type=semver,pattern={{major}},enable=${{ steps.rolling.outputs.is_major }}
-            type=raw,value=latest,enable=${{ steps.rolling.outputs.is_latest }}
           flavor: |
             latest=false
+          # The exact version is always pushed (suffix-less for the default
+          # flavor, `-<flavor>` for every flavor). The rolling tags (latest,
+          # major, major.minor) are only pushed when this release is the newest
+          # in that scope, so retrofitting an older version can't clobber a newer
+          # one.
+          tags: |
+            # 1.1.2-build.20220815T2015
+            type=semver,pattern={{version}},suffix=-build.{{date 'YYYYMMDDTHHmm'}},enable=${{ matrix.default-flavor || 'false' }}
+            # 1.1.2-build.20220815T2015-myflavor
+            type=semver,pattern={{version}},suffix=-build.{{date 'YYYYMMDDTHHmm'}}-${{ matrix.flavor }}
+            # 1.1.2
+            type=semver,pattern={{version}},enable=${{ matrix.default-flavor || 'false' }}
+            # 1.1.2-myflavor
+            type=semver,pattern={{version}},suffix=-${{ matrix.flavor }}
+            # 1.1
+            type=semver,pattern={{major}}.{{minor}},enable=${{ (needs.tags.outputs.is_minor == 'true') && matrix.default-flavor || 'false' }}
+            # 1.1-myflavor
+            type=semver,pattern={{major}}.{{minor}},suffix=-${{ matrix.flavor }},enable=${{ (needs.tags.outputs.is_minor == 'true') || 'false' }}
+            # 1 (only when this is the newest release in its major scope)
+            type=semver,pattern={{major}},enable=${{ (needs.tags.outputs.is_major == 'true') && matrix.default-flavor || 'false' }}
+            # 1-myflavor
+            type=semver,pattern={{major}},suffix=-${{ matrix.flavor }},enable=${{ (needs.tags.outputs.is_major == 'true') || 'false' }}
+            # latest
+            type=raw,value=latest,enable=${{ (needs.tags.outputs.is_latest == 'true') && matrix.default-flavor || 'false' }}
+            # myflavor
+            type=raw,value=${{ matrix.flavor }},enable=${{ (needs.tags.outputs.is_latest == 'true') || 'false' }}
+
+            # Commit short SHA WITHOUT suffix for default flavor
+            #type=sha,enable=${{ matrix.default-flavor || 'false' }}
+            # Commit short SHA WITH suffix every flavor: sha-ad132f5-myflavor
+            #type=sha,suffix=-${{ matrix.flavor }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -101,9 +163,12 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.build-platforms }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Scope the cache per flavor so the parallel matrix builds don't
+          # overwrite each other's layers.
+          cache-from: type=gha,scope=${{ matrix.flavor }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.flavor }}
