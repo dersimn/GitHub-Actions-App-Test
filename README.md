@@ -94,8 +94,13 @@ marked `latest`.
 
 | Name                   | Value |
 | ---------------------- | ----- |
-| `DOCKERHUB_USERNAME`   | Your Docker Hub username. Optional: defaults to the GitHub owner name |
-| `DOCKERHUB_REPOSITORY` | Target repo, e.g. `youruser/yourapp` |
+| `DOCKERHUB_USERNAME`   | Your Docker Hub username. Optional: defaults to the GitHub owner name, lowercased |
+| `DOCKERHUB_REPOSITORY` | Target repo, e.g. `youruser/yourapp`. Optional: defaults to this GitHub repository's `owner/name`, lowercased |
+
+Both variables are only needed when the Docker Hub names differ from the
+GitHub ones. With neither set, `MyUser/My-App` on GitHub logs in as `myuser`
+and pushes to `myuser/my-app`. Both are lowercased because Docker image names
+and Docker Hub usernames are always lowercase.
 
 The username is deliberately a variable, not a secret. It isn't sensitive —
 it's part of every public image name — and GitHub masks every secret value as

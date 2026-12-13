@@ -31,20 +31,48 @@ on:
 permissions:
   contents: read
 
-env:
-  # Docker Hub repository to publish to, e.g. "myuser/myapp".
-  IMAGE_NAME: ${{ vars.DOCKERHUB_REPOSITORY }}
-
 jobs:
   tags:
     name: Decide which rolling tags this version may claim
     runs-on: ubuntu-latest
     # Exposed to the matrix build below so every flavor shares the same decision.
     outputs:
+      image: ${{ steps.dockerhub.outputs.image }}
+      username: ${{ steps.dockerhub.outputs.username }}
       is_latest: ${{ steps.rolling.outputs.is_latest }}
       is_major: ${{ steps.rolling.outputs.is_major }}
       is_minor: ${{ steps.rolling.outputs.is_minor }}
     steps:
+      - name: Resolve Docker Hub username and image name
+        # Docker Hub account and repository to publish to, e.g. "myuser" and
+        # "myuser/myapp". Taken from the DOCKERHUB_USERNAME and
+        # DOCKERHUB_REPOSITORY variables, or - if unset - from the GitHub owner
+        # and repository ("owner/repo"), for when both are named the same.
+        #
+        # This can't be a plain `${{ vars.DOCKERHUB_REPOSITORY ||
+        # github.repository }}`: Docker image names and Docker Hub usernames
+        # are lowercase, GitHub names often aren't (e.g. "MyUser/My-App"), and
+        # GitHub's expression syntax has no lowercase function. So both are
+        # lowercased here in bash and handed to the build job as job outputs.
+        #
+        # The username is a *variable*, not a secret: it isn't sensitive (it
+        # is part of every public image name), and GitHub masks secret values
+        # as *** everywhere in the logs, which would turn the image name into
+        # ***/myapp.
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          username="${DOCKERHUB_USERNAME:-$GITHUB_REPOSITORY_OWNER}"
+          image="${DOCKERHUB_REPOSITORY:-$GITHUB_REPOSITORY}"
+          username="${username,,}"
+          image="${image,,}"
+          echo "Docker Hub user:  $username"
+          echo "Docker Hub image: $image"
+          printf 'username=%s\nimage=%s\n' "$username" "$image" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         # Need the full tag history so we can tell whether this release is the
         # newest one before we let it claim rolling tags.
@@ -112,7 +140,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE_NAME }}
+          images: ${{ needs.tags.outputs.image }}
           flavor: |
             latest=false
           # The exact version is always pushed (suffix-less for the default
@@ -167,11 +195,8 @@ jobs:
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          # The username is a *variable*, not a secret: it isn't sensitive (it
-          # is part of every public image name), and GitHub masks secret values
-          # as *** everywhere in the logs, which would turn the image name into
-          # ***/yourapp. Falls back to the GitHub owner when both names match.
-          username: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
+          # Resolved (and lowercased) in the tags job, see there.
+          username: ${{ needs.tags.outputs.username }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push
