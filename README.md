@@ -17,6 +17,11 @@ Dependabot          PR check (pr.yml)        semantic-release        docker-publ
 Dependabot watches the [Dockerfile](Dockerfile) and opens a pull request when a
 newer Alpine tag is available, bumping `FROM alpine:3.12` for you.
 
+It also watches the actions used in the workflows (`actions/checkout@v7`,
+`docker/build-push-action@v7`, …) once a week. All action bumps of one run
+arrive **grouped** in a single PR, "bump the github-actions group with N
+updates", rather than one PR per action — see below for why.
+
 ### 1b. Validate & auto-merge PRs — [.github/workflows/pr.yml](.github/workflows/pr.yml)
 
 Every pull request builds the Docker image (multi-arch, nothing pushed). For
@@ -220,6 +225,12 @@ that exists in neither commit, which counts as the App writing a workflow
 itself.
 
 With *Workflows: Read and write* granted, both cases merge.
+
+[dependabot.yml](.github/dependabot.yml) also avoids the situation in the
+first place: it groups all action bumps of a run into **one** PR, which can't
+fall behind a sibling PR. (Grouping has a second benefit: Dependabot keeps at
+most five PRs per ecosystem open by default and opens no further ones until
+some are closed; a single group PR never reaches that limit.)
 
 ### Option B — Fine-grained Personal Access Token (quicker, less ideal)
 

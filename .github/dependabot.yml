@@ -28,6 +28,18 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ci"
+    # One PR for all action bumps of a run instead of one PR per action.
+    # Separate PRs collide: they are opened from the same base and mostly
+    # touch the same workflow files, so once the first is merged the others
+    # are behind master in those files, and merging them means writing a
+    # workflow - which fails without the App's *Workflows* permission (see
+    # the README, "Why the App needs Workflows"). A single PR can't race
+    # itself, and it also can't hit open-pull-requests-limit (default 5),
+    # beyond which Dependabot opens no further PRs until some are closed.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     labels:
       - "dependencies"
       - "github-actions"
