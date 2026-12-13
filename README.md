@@ -84,10 +84,9 @@ marked `latest`.
 
 **Secrets** (Settings → Secrets and variables → Actions → *Secrets*):
 
-| Name                 | Value |
-| -------------------- | ----- |
-| `DOCKERHUB_USERNAME` | Your Docker Hub username |
-| `DOCKERHUB_TOKEN`    | A Docker Hub [access token](https://hub.docker.com/settings/security) |
+| Name              | Value |
+| ----------------- | ----- |
+| `DOCKERHUB_TOKEN` | A Docker Hub [access token](https://hub.docker.com/settings/security) |
 
 `GITHUB_TOKEN` is provided automatically — no setup needed.
 
@@ -95,7 +94,13 @@ marked `latest`.
 
 | Name                   | Value |
 | ---------------------- | ----- |
+| `DOCKERHUB_USERNAME`   | Your Docker Hub username. Optional: defaults to the GitHub owner name |
 | `DOCKERHUB_REPOSITORY` | Target repo, e.g. `youruser/yourapp` |
+
+The username is deliberately a variable, not a secret. It isn't sensitive —
+it's part of every public image name — and GitHub masks every secret value as
+`***` in the logs, so as a secret it would turn `youruser/yourapp` into
+`***/yourapp` throughout the build output.
 
 ## Cross-workflow triggering (the automatic chain has a catch)
 

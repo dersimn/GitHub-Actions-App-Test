@@ -167,7 +167,11 @@ jobs:
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          # The username is a *variable*, not a secret: it isn't sensitive (it
+          # is part of every public image name), and GitHub masks secret values
+          # as *** everywhere in the logs, which would turn the image name into
+          # ***/yourapp. Falls back to the GitHub owner when both names match.
+          username: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push
