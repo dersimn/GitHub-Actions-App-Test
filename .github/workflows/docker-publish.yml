@@ -99,7 +99,7 @@ jobs:
       - name: Checkout
         # Need the full tag history so we can tell whether this release is the
         # newest one before we let it claim rolling tags.
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -165,7 +165,7 @@ jobs:
           #   build-platforms: linux/amd64,linux/arm64,linux/arm/v7
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Docker metadata (tags + labels)
         id: meta
