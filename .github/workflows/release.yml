@@ -51,7 +51,7 @@ jobs:
           # Full history and tags are required for semantic-release to work
           # out the previous version.
           fetch-depth: 0
-          # Don't leave the checkout token in .git/config: semantic-release
+          # Don't keep the checkout token around for later steps: semantic-release
           # pushes the tag itself, authenticating with the GITHUB_TOKEN env of
           # the step below. That env is what decides who authors the tag push,
           # so this `token:` is only used for the clone.
