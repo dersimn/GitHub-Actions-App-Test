@@ -26,9 +26,19 @@ jobs:
   ensure-release:
     runs-on: ubuntu-latest
     steps:
-      # APP TOKEN: create the Release as the GitHub App so it triggers
-      # docker-publish.yml. A Release created with the default GITHUB_TOKEN would
-      # not (see the README, "Cross-workflow triggering").
+      # --- Which token creates the Release? ----------------------------------
+      # A Release created with the automatic GITHUB_TOKEN would not trigger
+      # docker-publish.yml, which is the whole point of this workflow. Pick ONE
+      # option and keep only its lines, here and in the step below (README:
+      # "Cross-workflow triggering"):
+      #
+      #   DEFAULT   GITHUB_TOKEN       no setup, but no image gets built
+      #   OPTION A  GitHub App token   var RELEASE_APP_ID + secret
+      #                                RELEASE_APP_PRIVATE_KEY   (active)
+      #   OPTION B  fine-grained PAT   secret RELEASE_TOKEN
+
+      # OPTION A: keep this step. DEFAULT / OPTION B: comment it out, it would
+      # fail without the App credentials.
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@v1
@@ -38,7 +48,13 @@ jobs:
 
       - name: Create the Release if one doesn't exist yet
         env:
+          # Keep exactly ONE GH_TOKEN line (see the option table above).
+          # DEFAULT — Release by github-actions[bot], docker-publish.yml won't run:
+          # GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # OPTION A — Release by the App, triggers docker-publish.yml:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          # OPTION B — Release by the PAT's user, triggers docker-publish.yml:
+          # GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |

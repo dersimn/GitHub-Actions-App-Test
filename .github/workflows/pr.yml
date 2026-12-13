@@ -46,12 +46,26 @@ jobs:
       contents: write            # merge the PR
       pull-requests: write        # update PR state
     steps:
-      # --- Optional: merge as a GitHub App so the merge triggers Part 2 -------
+      # --- Which token merges the PR? ----------------------------------------
       # A merge made with the automatic GITHUB_TOKEN pushes to master as
       # github-actions[bot], and events from that token do NOT trigger other
-      # workflows — so release.yml won't run. To chain automatically, merge
-      # with a GitHub App token instead (search "APP TOKEN" below). See the
-      # README section "Cross-workflow triggering". A fine-grained PAT works too.
+      # workflows — so release.yml won't run. Pick ONE option and keep only its
+      # lines, here and in "Merge the PR" below (README: "Cross-workflow
+      # triggering"):
+      #
+      #   DEFAULT   GITHUB_TOKEN       no setup, but the chain stops here
+      #   OPTION A  GitHub App token   var RELEASE_APP_ID + secret
+      #                                RELEASE_APP_PRIVATE_KEY   (active)
+      #   OPTION B  fine-grained PAT   secret RELEASE_TOKEN
+      #
+      # Dependabot caveat: this job only ever runs for Dependabot PRs, and runs
+      # started by Dependabot can read *Dependabot* secrets only (Settings →
+      # Secrets and variables → Dependabot), not Actions secrets. Store
+      # RELEASE_APP_PRIVATE_KEY (A) or RELEASE_TOKEN (B) there too, otherwise
+      # this job fails.
+
+      # OPTION A: keep this step. DEFAULT / OPTION B: comment it out, it would
+      # fail without the App credentials.
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@v1
@@ -67,11 +81,12 @@ jobs:
 
       - name: Merge the PR
         env:
+          # Keep exactly ONE GH_TOKEN line (see the option table above).
+          # DEFAULT — merge commit by github-actions[bot], release.yml won't run:
           # GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # ---
-          # APP TOKEN: replace the line above with this so the merge commit is
-          # authored by the app and therefore triggers release.yml.
+          # OPTION A — merge commit by the App, triggers release.yml:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          # ---
+          # OPTION B — merge commit by the PAT's user, triggers release.yml:
+          # GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: gh pr merge --merge "$PR_URL"

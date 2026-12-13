@@ -124,9 +124,12 @@ or publish the release / push a `vX.Y.Z` tag manually). To make the chain fully
 automatic, the triggering events must originate from an identity that **isn't**
 the automatic token. Two options — pick one:
 
-Both workflows already contain the wiring, commented out. Search for
-**`APP TOKEN`** in [pr.yml](.github/workflows/pr.yml) and
-[release.yml](.github/workflows/release.yml) to enable the GitHub App path.
+All three workflows that hand off to the next stage —
+[pr.yml](.github/workflows/pr.yml), [release.yml](.github/workflows/release.yml)
+and [tag-release.yml](.github/workflows/tag-release.yml) — already contain the
+wiring for every choice. Each spot that needs a token has a **`DEFAULT`**
+(`GITHUB_TOKEN`), an **`OPTION A`** and an **`OPTION B`** line; keep exactly one
+per spot and comment out the others. As shipped, Option A is active.
 
 ### Option A — GitHub App token (recommended)
 
@@ -150,7 +153,11 @@ leak or rotate on a schedule.
    - Variable **`RELEASE_APP_ID`** = the App ID number
    - Secret **`RELEASE_APP_PRIVATE_KEY`** = the full contents of the `.pem`
      file (including the `-----BEGIN…`/`-----END…` lines)
-7. **Uncomment the `APP TOKEN` lines** in both workflows.
+   - **Also** add `RELEASE_APP_PRIVATE_KEY` as a *Dependabot* secret (Settings
+     → Secrets and variables → **Dependabot**): the auto-merge job in pr.yml
+     only runs for Dependabot PRs, and those runs can't read Actions secrets.
+7. **Keep the `OPTION A` lines** active in all three workflows (the default as
+   shipped), including the *Generate app token* steps.
 
 ### Option B — Fine-grained Personal Access Token (quicker, less ideal)
 
@@ -164,10 +171,11 @@ rotation).
 3. **Repository permissions**: **Contents: Read and write**, **Issues: Read and
    write**, **Pull requests: Read and write**. Set an expiry and put a reminder
    to rotate it.
-4. **Store it** as a secret, e.g. **`RELEASE_TOKEN`**.
-5. Use it in place of `GITHUB_TOKEN` — same spots the `APP TOKEN` comments mark,
-   substituting `${{ secrets.RELEASE_TOKEN }}` for
-   `${{ steps.app-token.outputs.token }}`.
+4. **Store it** as secret **`RELEASE_TOKEN`**, both as an *Actions* and as a
+   *Dependabot* secret (see the note in Option A).
+5. **Switch every spot to its `OPTION B` line** in all three workflows, and
+   comment out the *Generate app token* steps — without the App credentials
+   they would fail.
 
 ## Notes & gotchas
 

@@ -25,12 +25,19 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      # --- Optional: act as a GitHub App so the release triggers Part 3 -------
-      # The automatic GITHUB_TOKEN cannot trigger other workflows, so the
-      # GitHub Release created below will NOT start docker-publish.yml. To make
-      # the handoff automatic, generate a GitHub App token and use it in place
-      # of GITHUB_TOKEN (search "APP TOKEN" below). See the README section
-      # "Cross-workflow triggering" for setup. A fine-grained PAT works too.
+      # --- Which token creates the tag and the Release? ----------------------
+      # The automatic GITHUB_TOKEN cannot trigger other workflows, so a Release
+      # created with it will NOT start docker-publish.yml. Pick ONE option and
+      # keep only its lines, here, at `token:` in Checkout, and in "Run
+      # semantic-release" below (README: "Cross-workflow triggering"):
+      #
+      #   DEFAULT   GITHUB_TOKEN       no setup, but the chain stops here
+      #   OPTION A  GitHub App token   var RELEASE_APP_ID + secret
+      #                                RELEASE_APP_PRIVATE_KEY   (active)
+      #   OPTION B  fine-grained PAT   secret RELEASE_TOKEN
+
+      # OPTION A: keep this step. DEFAULT / OPTION B: comment it out, it would
+      # fail without the App credentials.
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@v1
@@ -49,7 +56,13 @@ jobs:
           # the step below. That env is what decides who authors the tag push,
           # so this `token:` is only used for the clone.
           persist-credentials: false
+          # Keep the line matching your option. DEFAULT: keep neither, checkout
+          # then falls back to GITHUB_TOKEN. (Don't leave OPTION A active
+          # without its step above: an empty `token:` fails the checkout.)
+          # OPTION A:
           token: ${{ steps.app-token.outputs.token }}
+          # OPTION B:
+          # token: ${{ secrets.RELEASE_TOKEN }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -58,12 +71,15 @@ jobs:
 
       - name: Run semantic-release
         env:
+          # Keep exactly ONE GITHUB_TOKEN line (see the option table above).
+          # semantic-release reads this variable for both the tag push and the
+          # GitHub Release, so the env name stays GITHUB_TOKEN in every option.
+          # DEFAULT — Release by github-actions[bot], docker-publish.yml won't run:
           # GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # ---
-          # APP TOKEN: replace the line above with this so the GitHub Release is
-          # authored by the app and therefore triggers docker-publish.yml.
+          # OPTION A — Release by the App, triggers docker-publish.yml:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-          # ---
+          # OPTION B — Release by the PAT's user, triggers docker-publish.yml:
+          # GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         # commit-analyzer, release-notes-generator and github ship bundled with
         # semantic-release, so installing the one package is enough; .releaserc
         # selects which plugins run. Add -p only for non-bundled plugins.
