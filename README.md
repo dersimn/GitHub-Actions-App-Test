@@ -178,7 +178,13 @@ leak or rotate on a schedule.
    Homepage URL, and **uncheck Webhook → Active** (not needed).
 2. **Permissions** — under *Repository permissions* grant: **Contents:
    Read and write**, **Issues: Read and write**, **Pull requests: Read and
-   write**. (These mirror the `permissions:` blocks in the workflows.)
+   write**, **Workflows: Read and write**. The first three mirror the
+   `permissions:` blocks in the workflows. *Workflows* has no counterpart there
+   (the `GITHUB_TOKEN` can never get it), but the auto-merge needs it, see
+   [Why the App needs *Workflows*](#why-the-app-needs-workflows) below.
+   - Adding a permission to an App that is already installed doesn't take
+     effect on its own: the installation has to accept it (Settings →
+     Applications → *Installed GitHub Apps* → the App → review the request).
 3. **Create**, then note the **App ID** on the App's General page.
 4. **Generate a private key** (same page) — a `.pem` file downloads. Treat it
    like a password.
@@ -194,6 +200,27 @@ leak or rotate on a schedule.
 7. **Keep the `OPTION A` lines** active in all three workflows (the default as
    shipped), including the *Generate app token* steps.
 
+#### Why the App needs *Workflows*
+
+GitHub only lets a token with the *Workflows* permission create or change files
+under `.github/workflows/`. Without it, the auto-merge in pr.yml fails with:
+
+```
+GraphQL: refusing to allow a GitHub App to create or update workflow
+`.github/workflows/docker-publish.yml` without `workflows` permission (mergePullRequest)
+```
+
+Confusingly, it doesn't fail every time. When Dependabot bumps an action, its
+PR changes workflow files — but merging an up-to-date PR only takes over the
+file contents Dependabot already wrote, which GitHub accepts. It fails when the
+PR is **behind** `master` in a workflow file it touches, typically because two
+action bumps were opened at the same time and the first one has just been
+merged. The merge then has to combine both changes into a version of the file
+that exists in neither commit, which counts as the App writing a workflow
+itself.
+
+With *Workflows: Read and write* granted, both cases merge.
+
 ### Option B — Fine-grained Personal Access Token (quicker, less ideal)
 
 Simpler to set up, but it's tied to a user account and is long-lived (needs
@@ -204,8 +231,10 @@ rotation).
 2. **Resource owner** = you/your org, **Repository access** = *Only select
    repositories* → this repo.
 3. **Repository permissions**: **Contents: Read and write**, **Issues: Read and
-   write**, **Pull requests: Read and write**. Set an expiry and put a reminder
-   to rotate it.
+   write**, **Pull requests: Read and write**, **Workflows: Read and write**
+   (same reason as for the App, see
+   [Why the App needs *Workflows*](#why-the-app-needs-workflows)). Set an expiry
+   and put a reminder to rotate it.
 4. **Store it** as secret **`RELEASE_TOKEN`**, both as an *Actions* and as a
    *Dependabot* secret (see the note in Option A).
 5. **Switch every spot to its `OPTION B` line** in all three workflows, and
