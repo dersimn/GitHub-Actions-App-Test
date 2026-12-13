@@ -14,7 +14,7 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       # Produces "chore(deps): bump ...". Plain `chore` does NOT trigger a
-      # release by default, so .releaserc.json has a custom releaseRule mapping
+      # release by default, so .releaserc.yaml has a custom releaseRule mapping
       # chore(deps) -> patch. The `deps` scope comes from `include: scope`.
       prefix: "chore"
       include: "scope"
