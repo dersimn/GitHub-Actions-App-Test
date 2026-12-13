@@ -1,7 +1,9 @@
 name: Docker Publish
 
 # Part 3: When a GitHub Release is published, build the Docker image(s) and push
-# them to Docker Hub. This keys solely on the `release` event — semantic-release
+# them to a container registry - Docker Hub by default, any other registry by
+# setting the REGISTRY variable (see the "Resolve registry, username and image"
+# step below). This keys solely on the `release` event — semantic-release
 # creates the Release, and a hand-pushed tag is turned into a Release by
 # tag-release.yml (Part 2b), so every version arrives here exactly once.
 #
@@ -37,41 +39,62 @@ jobs:
     runs-on: ubuntu-latest
     # Exposed to the matrix build below so every flavor shares the same decision.
     outputs:
-      image: ${{ steps.dockerhub.outputs.image }}
-      username: ${{ steps.dockerhub.outputs.username }}
+      registry: ${{ steps.registry.outputs.registry }}
+      username: ${{ steps.registry.outputs.username }}
+      image: ${{ steps.registry.outputs.image }}
       is_latest: ${{ steps.rolling.outputs.is_latest }}
       is_major: ${{ steps.rolling.outputs.is_major }}
       is_minor: ${{ steps.rolling.outputs.is_minor }}
     steps:
-      - name: Resolve Docker Hub username and image name
-        # Docker Hub account and repository to publish to, e.g. "myuser" and
-        # "myuser/myapp". Taken from the DOCKERHUB_USERNAME and
-        # DOCKERHUB_REPOSITORY variables, or - if unset - from the GitHub owner
-        # and repository ("owner/repo"), for when both are named the same.
+      - name: Resolve registry, username and image
+        # Where to push, from three repository variables. Each one is optional
+        # and falls back to a default that fits when the registry account and
+        # repository are named like the GitHub ones:
         #
-        # This can't be a plain `${{ vars.DOCKERHUB_REPOSITORY ||
-        # github.repository }}`: Docker image names and Docker Hub usernames
-        # are lowercase, GitHub names often aren't (e.g. "MyUser/My-App"), and
-        # GitHub's expression syntax has no lowercase function. So both are
-        # lowercased here in bash and handed to the build job as job outputs.
+        #   REGISTRY           registry host     default: docker.io (Docker Hub)
+        #   REGISTRY_USERNAME  login user        default: GitHub owner
+        #   IMAGE              path on registry  default: GitHub "owner/repo"
+        #                      (WITHOUT host)
+        #
+        # The full image reference is "<REGISTRY>/<IMAGE>", e.g.
+        # docker.io/myuser/myapp or ghcr.io/myuser/myapp.
+        #
+        # Why bash and not `${{ vars.IMAGE || github.repository }}`: image
+        # references must be lowercase on every registry, GitHub names often
+        # aren't (e.g. "MyUser/My-App"), and GitHub's expression syntax has no
+        # lowercase function.
+        #
+        # What gets lowercased: the registry host (hostnames are
+        # case-insensitive anyway), the image (always required), and the
+        # username ONLY when it comes from the GitHub-owner fallback. A
+        # REGISTRY_USERNAME you set yourself is passed through untouched, since
+        # not every registry treats login names case-insensitively.
         #
         # The username is a *variable*, not a secret: it isn't sensitive (it
-        # is part of every public image name), and GitHub masks secret values
-        # as *** everywhere in the logs, which would turn the image name into
-        # ***/myapp.
-        id: dockerhub
+        # usually is part of every public image name), and GitHub masks secret
+        # values as *** everywhere in the logs, which would turn the image into
+        # docker.io/***/myapp in all of the build output.
+        id: registry
         env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          REGISTRY_USERNAME: ${{ vars.REGISTRY_USERNAME }}
+          IMAGE: ${{ vars.IMAGE }}
         run: |
           set -euo pipefail
-          username="${DOCKERHUB_USERNAME:-$GITHUB_REPOSITORY_OWNER}"
-          image="${DOCKERHUB_REPOSITORY:-$GITHUB_REPOSITORY}"
-          username="${username,,}"
-          image="${image,,}"
-          echo "Docker Hub user:  $username"
-          echo "Docker Hub image: $image"
-          printf 'username=%s\nimage=%s\n' "$username" "$image" >> "$GITHUB_OUTPUT"
+          # `:-` rather than `-`: an unset `vars.*` arrives as an empty string.
+          registry="${REGISTRY:-docker.io}"
+          registry="${registry,,}"
+          if [[ -n "$REGISTRY_USERNAME" ]]; then
+            username="$REGISTRY_USERNAME"
+          else
+            username="${GITHUB_REPOSITORY_OWNER,,}"
+          fi
+          path="${IMAGE:-$GITHUB_REPOSITORY}"
+          image="${registry}/${path,,}"
+          echo "Registry: $registry"
+          echo "Username: $username"
+          echo "Image:    $image"
+          printf 'registry=%s\nusername=%s\nimage=%s\n' "$registry" "$username" "$image" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         # Need the full tag history so we can tell whether this release is the
@@ -116,6 +139,14 @@ jobs:
     name: Build ${{ matrix.flavor }}
     needs: tags
     runs-on: ubuntu-latest
+    # OPTION GHCR: uncomment. Pushing to ghcr.io with the workflow's own
+    # GITHUB_TOKEN needs `packages: write`, which the workflow-wide
+    # `contents: read` above doesn't grant. A job-level block replaces the
+    # workflow-level one entirely, so `contents: read` (for the checkout) has
+    # to be repeated here.
+    # permissions:
+    #   contents: read
+    #   packages: write
     strategy:
       # Publish whichever flavors succeed; don't cancel siblings on one failure.
       fail-fast: false
@@ -192,12 +223,21 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to Docker Hub
+      - name: Log in to ${{ needs.tags.outputs.registry }}
         uses: docker/login-action@v3
         with:
-          # Resolved (and lowercased) in the tags job, see there.
+          # Registry and username are resolved in the tags job, see there.
+          registry: ${{ needs.tags.outputs.registry }}
+          # Keep exactly ONE username/password pair:
+          # DEFAULT — any registry (Docker Hub, Quay, GitLab, Harbor, …), with
+          # an access token stored as secret REGISTRY_PASSWORD:
           username: ${{ needs.tags.outputs.username }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+          # OPTION GHCR — ghcr.io with the workflow's own token, no secret to
+          # create. Also set variable REGISTRY=ghcr.io and uncomment the
+          # `permissions:` block of this job:
+          # username: ${{ github.actor }}
+          # password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
         uses: docker/build-push-action@v6

@@ -1,4 +1,4 @@
-# Automated dependency updates → semantic release → Docker Hub
+# Automated dependency updates → semantic release → container registry
 
 An end-to-end GitHub Actions setup that automates the whole lifecycle of a
 container image.
@@ -6,7 +6,7 @@ container image.
 ```
 Dependabot          PR check (pr.yml)        semantic-release        docker-publish
   opens a PR   ──►   build image, and    ──►  on push to master:  ──► on release published:
-  bumping            auto-merge if green      tag + GitHub Release     push to Docker Hub
+  bumping            auto-merge if green      tag + GitHub Release     push to registry
   alpine:3.12                                                          (latest, 3, 3.2, 3.2.1)
 ```
 
@@ -68,13 +68,15 @@ Version bump is driven by commit prefixes:
 
 ### 3. Build & push Docker images on release — [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)
 
-Publishing a release builds a multi-arch image and pushes it to Docker Hub. (A
+Publishing a release builds a multi-arch image and pushes it to a container
+registry — Docker Hub unless configured otherwise, see
+[Pushing to another registry](#pushing-to-another-registry). (A
 hand-pushed `vX.Y.Z` tag gets there too — Part 2b turns it into a release
 first.) `docker/metadata-action` expands the semver tag into the conventional
 Docker tags:
 
 ```
-v3.2.1  →  yourrepo:latest, yourrepo:3, yourrepo:3.2, yourrepo:3.2.1
+v3.2.1  →  docker.io/youruser/yourapp:latest, …:3, …:3.2, …:3.2.1
 ```
 
 Pre-releases like `v3.2.1-rc.1` are pushed under that exact tag only and are not
@@ -84,28 +86,51 @@ marked `latest`.
 
 **Secrets** (Settings → Secrets and variables → Actions → *Secrets*):
 
-| Name              | Value |
-| ----------------- | ----- |
-| `DOCKERHUB_TOKEN` | A Docker Hub [access token](https://hub.docker.com/settings/security) |
+| Name                | Value |
+| ------------------- | ----- |
+| `REGISTRY_PASSWORD` | Password or access token for the registry — for Docker Hub an [access token](https://hub.docker.com/settings/security). Not needed for the GHCR option |
 
 `GITHUB_TOKEN` is provided automatically — no setup needed.
 
 **Variables** (Settings → Secrets and variables → Actions → *Variables*):
 
-| Name                   | Value |
-| ---------------------- | ----- |
-| `DOCKERHUB_USERNAME`   | Your Docker Hub username. Optional: defaults to the GitHub owner name, lowercased |
-| `DOCKERHUB_REPOSITORY` | Target repo, e.g. `youruser/yourapp`. Optional: defaults to this GitHub repository's `owner/name`, lowercased |
+| Name                | Value |
+| ------------------- | ----- |
+| `REGISTRY`          | Registry host, e.g. `ghcr.io` or `quay.io`. Optional: defaults to `docker.io` (Docker Hub) |
+| `REGISTRY_USERNAME` | Login name on the registry. Optional: defaults to the GitHub owner name, lowercased |
+| `IMAGE`             | Image path on the registry, **without** the host, e.g. `youruser/yourapp`. Optional: defaults to this GitHub repository's `owner/name`, lowercased |
 
-Both variables are only needed when the Docker Hub names differ from the
-GitHub ones. With neither set, `MyUser/My-App` on GitHub logs in as `myuser`
-and pushes to `myuser/my-app`. Both are lowercased because Docker image names
-and Docker Hub usernames are always lowercase.
+All three are only needed when the registry names differ from the GitHub ones.
+With none set, `MyUser/My-App` on GitHub logs in to Docker Hub as `myuser` and
+pushes `docker.io/myuser/my-app`. The image is always lowercased, because image
+references must be lowercase on every registry. A `REGISTRY_USERNAME` you set
+yourself is passed through as is — only the GitHub-owner fallback is lowercased.
 
 The username is deliberately a variable, not a secret. It isn't sensitive —
-it's part of every public image name — and GitHub masks every secret value as
-`***` in the logs, so as a secret it would turn `youruser/yourapp` into
-`***/yourapp` throughout the build output.
+it's usually part of every public image name — and GitHub masks every secret
+value as `***` in the logs, so as a secret it would turn
+`docker.io/youruser/yourapp` into `docker.io/***/yourapp` throughout the build
+output.
+
+### Pushing to another registry
+
+Nothing in the workflow is specific to Docker Hub except two defaults:
+`docker/login-action` logs in to Docker Hub when it gets no `registry`, and an
+image name without a host means `docker.io/…`. The workflow makes both explicit
+through the `REGISTRY` variable, so:
+
+- **Quay, GitLab, Harbor, self-hosted, …** — set `REGISTRY` (and
+  `REGISTRY_USERNAME` / `IMAGE` if the names differ) and store the registry's
+  access token as `REGISTRY_PASSWORD`.
+- **GitHub Container Registry** — set `REGISTRY` to `ghcr.io`, then in
+  [docker-publish.yml](.github/workflows/docker-publish.yml) switch the login to
+  the commented-out **`OPTION GHCR`** lines and uncomment the job's
+  `permissions:` block (`packages: write`). It logs in with the workflow's own
+  `GITHUB_TOKEN`, so there is no secret to create or rotate.
+- **AWS ECR** doesn't fit this pattern: it authenticates through
+  `aws-actions/configure-aws-credentials` + `aws-actions/amazon-ecr-login`
+  instead of a username/password, and the repository must exist before the
+  first push.
 
 ## Cross-workflow triggering (the automatic chain has a catch)
 
